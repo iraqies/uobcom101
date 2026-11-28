@@ -38,16 +38,18 @@ function open(id,startSlide){
     <button class="nb prev" id="nbPrev" type="button" aria-label="Previous slide">‹</button>
     <button class="nb next" id="nbNext" type="button" aria-label="Next slide">›</button>
     <span class="badge-n tnum" id="badge"></span>
+    <div class="fsbar" id="fsbar"><button class="lvbtn" id="fPrev" type="button" aria-label="Previous slide">‹</button><span class="cnt" id="fCnt"></span><button class="lvbtn" id="fNext" type="button" aria-label="Next slide">›</button><button class="lvbtn" id="fZoom" type="button" aria-label="Zoom">1×</button><button class="lvbtn" id="fClose" type="button" aria-label="Exit full screen">✕</button></div>
    </div>
    <div class="ctrl">
     <button class="lvbtn" id="cPrev" type="button" aria-label="Previous slide">‹</button>
     <span class="cnt" id="cnt" aria-live="polite"></span>
     <button class="lvbtn" id="cNext" type="button" aria-label="Next slide">›</button>
     <input class="scrub" id="scrub" type="range" min="1" max="${n}" value="${i}" aria-label="Slide number">
+    <button class="lvbtn" id="zoomBtn" type="button" aria-label="Zoom">1×</button>
     <button class="lvbtn" id="fs" type="button" aria-label="Full screen">⛶</button>
    </div>
    <div class="thumbs" id="thumbs">${Array.from({length:n},(_,k)=>`<button class="thumb" type="button" data-n="${k+1}" aria-label="Go to slide ${k+1}"><img loading="lazy" decoding="async" alt="" src="${dir}t-${pad(k+1)}.webp"><i>${k+1}</i></button>`).join('')}</div>
-   <p class="hint">Arrow keys to move · F for full screen</p>
+   <p class="hint"><span class="h-key">Arrow keys to move · F full screen · +/− zoom</span><span class="h-touch">Swipe or tap the sides · double-tap the middle to zoom · pinch to zoom</span></p>
   </div>
   ${lec.video?`<aside class="lv-video"><div class="vwrap"><iframe id="yt" title="Lecture video" loading="lazy" allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" src="${BASE}${esc(lec.video)}?enablejsapi=1&rel=0&modestbranding=1&playsinline=1"></iframe></div>
    ${sync.length?`<label class="follow"><input type="checkbox" id="follow" checked> Video follows slides</label>
@@ -65,7 +67,7 @@ function open(id,startSlide){
   img.classList.remove('in-next','in-prev');void img.offsetWidth;
   if(!first)img.classList.add(dirn==='next'?'in-next':'in-prev');
   img.src=`${dir}s-${pad(i)}.webp`;img.alt=`Slide ${i} of ${n}`;
-  $('#cnt').textContent=`${i} / ${n}`;$('#badge').textContent=`${i} / ${n}`;$('#scrub').value=i;
+  z=1;tx=ty=0;applyZ();$('#fCnt').textContent=`${i} / ${n}`;$('#cnt').textContent=`${i} / ${n}`;$('#badge').textContent=`${i} / ${n}`;$('#scrub').value=i;
   [$('#nbPrev'),$('#cPrev')].forEach(b=>b.disabled=i<=1);[$('#nbNext'),$('#cNext')].forEach(b=>b.disabled=i>=n);
   root.querySelectorAll('.thumb').forEach(t=>t.setAttribute('aria-current',+t.dataset.n===i));
   const th=root.querySelector(`.thumb[data-n="${i}"]`);if(th&&th.scrollIntoView)th.scrollIntoView({inline:'center',block:'nearest',behavior:first?'auto':'smooth'});
@@ -78,22 +80,103 @@ function open(id,startSlide){
  ['#nbNext','#cNext'].forEach(s=>$(s).onclick=()=>go(i+1));
  $('#scrub').oninput=e=>go(+e.target.value);
  root.querySelectorAll('.thumb').forEach(t=>t.onclick=()=>go(+t.dataset.n));
- $('#fs').onclick=()=>{document.fullscreenElement?document.exitFullscreen():stage.requestFullscreen&&stage.requestFullscreen()};
- if(follow)follow.onchange=()=>{if(follow.checked)seek(true)};
+  if(follow)follow.onchange=()=>{if(follow.checked)seek(true)};
  root.querySelectorAll('#chapters button').forEach(b=>b.onclick=()=>{const s=sync[+b.dataset.k];lastEntry=null;go(s.slide,true);lastEntry=s;post('seekTo',[s.t,true]);post('playVideo')});
- // keyboard + swipe
+
+ // ---- zoom, gestures, full screen (touch + mouse) ----
+ let z=1,tx=0,ty=0,pfs=false,hideT=null,lastTap=0,lastType='mouse';
+ const zbs=[$('#zoomBtn'),$('#fZoom')];
+ function applyZ(){
+  const w=stage.clientWidth,h=stage.clientHeight,mx=(z-1)*w/2,my=(z-1)*h/2;
+  tx=Math.max(-mx,Math.min(mx,tx));ty=Math.max(-my,Math.min(my,ty));
+  img.style.transform=z===1?'':`translate(${tx}px,${ty}px) scale(${z})`;
+  stage.classList.toggle('zoomed',z>1);
+  const t=(Math.round(z*10)/10)+'×';zbs.forEach(b=>b.textContent=t);
+ }
+ function zoomAt(nz,cx,cy){
+  nz=Math.max(1,Math.min(4,nz));const r=stage.getBoundingClientRect();
+  const px=cx-(r.left+r.width/2),py=cy-(r.top+r.height/2);
+  tx=px-(px-tx)*nz/z;ty=py-(py-ty)*nz/z;z=nz;if(z===1){tx=ty=0}applyZ();
+ }
+ function stepZoom(){const r=stage.getBoundingClientRect();const nz=z<1.5?2:z<2.5?3:1;zoomAt(nz,r.left+r.width/2,r.top+r.height/2)}
+ zbs.forEach(b=>b.onclick=stepZoom);
+ const isFs=()=>document.fullscreenElement===stage||pfs;
+ function poke(){stage.classList.remove('idle');clearTimeout(hideT);if(isFs())hideT=setTimeout(()=>stage.classList.add('idle'),2800)}
+ function syncFs(){stage.classList.toggle('is-fs',isFs());applyZ();poke()}
+ function pseudo(on){pfs=on;stage.classList.toggle('pfs',on);document.documentElement.classList.toggle('lock',on);syncFs()}
+ function setFs(on){
+  if(on){
+   if(stage.requestFullscreen){Promise.resolve(stage.requestFullscreen()).catch(()=>pseudo(true))}else pseudo(true);
+  }else{
+   if(document.fullscreenElement)document.exitFullscreen();
+   if(pfs)pseudo(false);
+  }
+ }
+ $('#fs').onclick=()=>setFs(!isFs());$('#fClose').onclick=()=>setFs(false);
+ [$('#fPrev'),$('#fNext')].forEach((b,k)=>b.onclick=()=>go(i+(k?1:-1)));
+ $('#fsbar').addEventListener('pointerdown',poke);
+ document.addEventListener('fullscreenchange',syncFs);
+ // pointer gestures: swipe, tap zones, double-tap zoom, pinch, pan
+ const ptrs=new Map();let g=null;
+ stage.addEventListener('pointerdown',e=>{
+  if(e.target.closest('button'))return;
+  lastType=e.pointerType;try{stage.setPointerCapture(e.pointerId)}catch(_){}
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===1)g={x0:e.clientX,y0:e.clientY,t0:performance.now(),moved:0,type:e.pointerType};
+  else if(ptrs.size===2){const [p,q]=[...ptrs.values()];g={pinch:true,d0:Math.hypot(p.x-q.x,p.y-q.y)||1,z0:z,mx:(p.x+q.x)/2,my:(p.y+q.y)/2}}
+  poke();
+ });
+ stage.addEventListener('pointermove',e=>{
+  const p=ptrs.get(e.pointerId);if(!p)return;
+  const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+  if(g&&g.pinch&&ptrs.size===2){
+   const [a,c]=[...ptrs.values()];const d=Math.hypot(a.x-c.x,a.y-c.y),mx=(a.x+c.x)/2,my=(a.y+c.y)/2;
+   tx+=mx-g.mx;ty+=my-g.my;g.mx=mx;g.my=my;zoomAt(g.z0*d/g.d0,mx,my);
+  }else if(g&&!g.pinch){g.moved+=Math.abs(dx)+Math.abs(dy);if(z>1){tx+=dx;ty+=dy;applyZ()}}
+  if(e.pointerType!=='mouse'||isFs())poke();
+ });
+ function tapAt(e){
+  const r=stage.getBoundingClientRect(),fx=(e.clientX-r.left)/r.width,now=performance.now();
+  if(z>1){if(fx>.3&&fx<.7&&now-lastTap<320){zoomAt(1,e.clientX,e.clientY);lastTap=0}else lastTap=now;return}
+  if(fx<.3){go(i-1);lastTap=0}else if(fx>.7){go(i+1);lastTap=0}
+  else if(now-lastTap<320){zoomAt(2.5,e.clientX,e.clientY);lastTap=0}else lastTap=now;
+ }
+ function endPtr(e){
+  if(!ptrs.has(e.pointerId))return;ptrs.delete(e.pointerId);
+  if(g&&!g.pinch&&ptrs.size===0&&e.type==='pointerup'){
+   const dx=e.clientX-g.x0,dy=e.clientY-g.y0,dt=performance.now()-g.t0;
+   if(z===1&&Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5)go(i+(dx<0?1:-1));
+   else if(g.moved<12&&dt<400&&g.type!=='mouse')tapAt(e);
+  }
+  if(g&&g.pinch&&ptrs.size<2){if(z<1.05)zoomAt(1,0,0);g=null}
+  if(ptrs.size===0)g=null;
+ }
+ stage.addEventListener('pointerup',endPtr);stage.addEventListener('pointercancel',endPtr);
+ stage.addEventListener('dblclick',e=>{if(lastType==='mouse')z>1?zoomAt(1,e.clientX,e.clientY):zoomAt(2.5,e.clientX,e.clientY)});
+ stage.addEventListener('wheel',e=>{if(e.ctrlKey||z>1){e.preventDefault();if(e.ctrlKey)zoomAt(z*(1-e.deltaY*.01),e.clientX,e.clientY);else{tx-=e.deltaX;ty-=e.deltaY;applyZ()}}},{passive:false});
+ // keyboard
  const key=e=>{
   if(document.getElementById('lectures').classList.contains('hidden'))return;
   if(/^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName||''))&&e.target.type!=='range')return;
-  if(e.key==='ArrowRight'){e.preventDefault();go(i+1)}else if(e.key==='ArrowLeft'){e.preventDefault();go(i-1)}
-  else if(e.key==='Home'){go(1)}else if(e.key==='End'){go(n)}
-  else if(e.key==='f'||e.key==='F'){$('#fs').click()}
+  const k=e.key;
+  if(k==='ArrowRight'){e.preventDefault();go(i+1)}else if(k==='ArrowLeft'){e.preventDefault();go(i-1)}
+  else if(k==='Home')go(1);else if(k==='End')go(n);
+  else if(k==='f'||k==='F')setFs(!isFs());
+  else if(k==='Escape'&&pfs)setFs(false);
+  else if(k==='+'||k==='='){const r=stage.getBoundingClientRect();zoomAt(z+.5,r.left+r.width/2,r.top+r.height/2)}
+  else if(k==='-'){const r=stage.getBoundingClientRect();zoomAt(z-.5,r.left+r.width/2,r.top+r.height/2)}
+  else if(k==='0')zoomAt(1,0,0);
  };
  document.addEventListener('keydown',key);
- let sx=null;
- stage.addEventListener('touchstart',e=>{sx=e.touches[0].clientX},{passive:true});
- stage.addEventListener('touchend',e=>{if(sx===null)return;const dx=e.changedTouches[0].clientX-sx;sx=null;if(Math.abs(dx)>50)go(i+(dx<0?1:-1))},{passive:true});
- teardown=()=>{document.removeEventListener('keydown',key);if(document.fullscreenElement)document.exitFullscreen()};
+ // keep the screen awake while studying
+ let wl=null;
+ const wake=async()=>{try{if('wakeLock' in navigator&&document.visibilityState==='visible'&&!wl){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>{wl=null})}}catch(_){}};
+ document.addEventListener('visibilitychange',wake);wake();
+ teardown=()=>{
+  document.removeEventListener('keydown',key);document.removeEventListener('fullscreenchange',syncFs);document.removeEventListener('visibilitychange',wake);
+  clearTimeout(hideT);if(document.fullscreenElement)document.exitFullscreen();document.documentElement.classList.remove('lock');
+  try{wl&&wl.release()}catch(_){}
+ };
  paint();
 }
 
