@@ -88,3 +88,12 @@ html.lock{overflow:hidden}
 @media(max-width:650px){
  .ctrl{gap:6px}.ctrl .cnt{min-width:58px;font-size:13px}.ctrl .lvbtn{padding:0 12px}
 }
+
+/* PDF lectures */
+.lecload{display:flex;gap:.7rem;align-items:center;justify-content:center;flex-wrap:wrap;padding:4rem 1rem;color:var(--muted-foreground,oklch(.8 .02 20));text-align:center}
+.spin{width:1.1rem;height:1.1rem;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:lspin .8s linear infinite}
+@keyframes lspin{to{transform:rotate(360deg)}}
+.stage.busy::after{content:"";position:absolute;right:.8rem;top:.8rem;width:1.1rem;height:1.1rem;border-radius:50%;border:2px solid #fff;border-top-color:transparent;animation:lspin .8s linear infinite;filter:drop-shadow(0 0 2px #0008)}
+.lecsaved{margin-top:1.5rem;font-size:.85rem;opacity:.7}
+.lecsaved button{margin-left:.5rem;background:none;border:1px solid currentColor;color:inherit;border-radius:.5rem;padding:.35rem .7rem;min-height:36px;cursor:pointer}
+@media(prefers-reduced-motion:reduce){.spin,.stage.busy::after{animation-duration:2.4s}}

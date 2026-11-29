@@ -1,7 +1,7 @@
 /* Lectures: slide viewer with optional YouTube video that follows the slides. */
 (function(){
 const root=document.getElementById('lecRoot');if(!root)return;
-const data=window.LECTURES||[];
+let data=window.LECTURES||[];let openTok=0;
 const $=(s,r=root)=>r.querySelector(s);
 const pad=n=>String(n).padStart(3,'0');
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -17,14 +17,34 @@ function showList(){
  post=()=>{};
  const groups=[];data.forEach(l=>{let g=groups.find(x=>x.s===l.subject);if(!g)groups.push(g={s:l.subject,items:[]});g.items.push(l)});
  root.innerHTML=`<div class="pagehead lecs-head"><div><h2>Lectures</h2><div class="sub">Slides with video, right in your browser · المحاضرات</div></div></div>`+
- (groups.length?groups.map(g=>`<div class="lecgroup"><h3>${esc(g.s)}</h3><div class="lecrows">${g.items.map(l=>`<button class="lecrow" data-id="${esc(l.id)}"><span><b>${esc(l.title)}</b><small>${l.slides} slides${l.video?'<span class="vtag">Video</span>':''}</small></span><span class="go" aria-hidden="true">→</span></button>`).join('')}</div></div>`).join(''):'<div class="lecempty">No lectures yet. They will appear here.</div>');
+ (groups.length?groups.map(g=>`<div class="lecgroup"><h3>${esc(g.s)}</h3><div class="lecrows">${g.items.map(l=>`<button class="lecrow" data-id="${esc(l.id)}"><span><b>${esc(l.title)}</b><small>${l.slides?l.slides+' slides':'PDF'}${l.video?'<span class="vtag">Video</span>':''}</small></span><span class="go" aria-hidden="true">→</span></button>`).join('')}</div></div>`).join(''):'<div class="lecempty">No lectures yet. They will appear here.</div>')+'<div class="lecsaved" id="lecSaved"></div>';
+ paintSaved();
  root.querySelectorAll('.lecrow').forEach(b=>b.onclick=()=>{open(b.dataset.id);scrollTo({top:0})});
  if(location.hash.startsWith('#lectures/'))setHash('#lectures');
 }
 
-function open(id,startSlide){
+async function paintSaved(){
+ const el=$('#lecSaved');if(!el||!window.PdfSource||!data.some(l=>l.pdf))return;
+ const u=await PdfSource.usage();if(!u.count||!$('#lecSaved'))return;
+ el.innerHTML=`Saved on this device: ${u.count} lecture${u.count>1?'s':''} · ${(u.bytes/1048576).toFixed(0)} MB <button type="button" id="lecClear">Clear</button>`;
+ $('#lecClear').onclick=async()=>{await PdfSource.clear();paintSaved();el.textContent='Cleared.'};
+}
+
+async function open(id,startSlide){
  const lec=data.find(l=>l.id===id);if(!lec)return showList();
  if(teardown){teardown();teardown=null}
+ const tok=++openTok;
+ if(lec.pdf){
+  root.innerHTML=`<div class="lv-bar"><button class="lvbtn" id="lvBack" type="button">‹ All lectures</button><div><h2>${esc(lec.title)}</h2><div class="sub">${esc(lec.subject)}</div></div></div><div class="lecload" role="status"><i class="spin"></i>Loading lecture…</div>`;
+  $('#lvBack').onclick=()=>{openTok++;showList();scrollTo({top:0})};
+  try{lec._src=await PdfSource.open(lec)}catch(err){
+   if(tok!==openTok)return;
+   root.querySelector('.lecload').innerHTML=`Could not load this lecture. Check your connection and try again.<br><small>${esc(err&&err.message||err)}</small>`;return;
+  }
+  if(tok!==openTok){lec._src.close();return}
+  lec.slides=lec._src.n;lec.aspect=lec._src.aspect;
+ }
+ const src=lec.pdf?lec._src:null;
  const n=lec.slides,dir=`lectures/${lec.id}/`;
  const sync=(lec.sync||[]).map(a=>({slide:+a[0],t:+a[1],label:a[2]||''})).sort((a,b)=>a.slide-b.slide);
  const clamp=v=>Math.min(n,Math.max(1,v|0||1));
@@ -48,7 +68,7 @@ function open(id,startSlide){
     <button class="lvbtn" id="zoomBtn" type="button" aria-label="Zoom">1×</button>
     <button class="lvbtn" id="fs" type="button" aria-label="Full screen">⛶</button>
    </div>
-   <div class="thumbs" id="thumbs">${Array.from({length:n},(_,k)=>`<button class="thumb" type="button" data-n="${k+1}" aria-label="Go to slide ${k+1}"><img loading="lazy" decoding="async" alt="" src="${dir}t-${pad(k+1)}.webp"><i>${k+1}</i></button>`).join('')}</div>
+   <div class="thumbs" id="thumbs">${Array.from({length:n},(_,k)=>`<button class="thumb" type="button" data-n="${k+1}" aria-label="Go to slide ${k+1}"><img loading="lazy" decoding="async" alt="" ${src?'':`src="${dir}t-${pad(k+1)}.webp"`}><i>${k+1}</i></button>`).join('')}</div>
    <p class="hint"><span class="h-key">Arrow keys to move · F full screen · +/− zoom</span><span class="h-touch">Swipe or tap the sides · double-tap the middle to zoom · pinch to zoom</span></p>
   </div>
   ${lec.video?`<aside class="lv-video"><div class="vwrap"><iframe id="yt" title="Lecture video" loading="lazy" allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" src="${BASE}${esc(lec.video)}?enablejsapi=1&rel=0&modestbranding=1&playsinline=1"></iframe></div>
@@ -57,7 +77,7 @@ function open(id,startSlide){
   </aside>`:''}
  </div>`;
  const img=$('#slide'),stage=$('#stage'),yt=$('#yt'),follow=$('#follow');
- let ready=false,lastEntry=null,dirn='next',first=true;
+ let ready=false,lastEntry=null,dirn='next',first=true,paintTok=0,io=null;
  if(yt)yt.addEventListener('load',()=>{ready=true});
  post=(func,args=[])=>{if(yt&&ready&&yt.contentWindow)yt.contentWindow.postMessage(JSON.stringify({event:'command',func,args}),'*')};
  const entryFor=s=>{let e=null;for(const x of sync)if(x.slide<=s)e=x;return e};
@@ -66,12 +86,14 @@ function open(id,startSlide){
  function paint(){
   img.classList.remove('in-next','in-prev');void img.offsetWidth;
   if(!first)img.classList.add(dirn==='next'?'in-next':'in-prev');
-  img.src=`${dir}s-${pad(i)}.webp`;img.alt=`Slide ${i} of ${n}`;
+  img.alt=`Slide ${i} of ${n}`;
+  if(src){const t=++paintTok;stage.classList.add('busy');src.slide(i,0).then(u=>{if(t===paintTok){img.src=u;stage.classList.remove('busy')}}).catch(()=>{if(t===paintTok)stage.classList.remove('busy')})}
+  else img.src=`${dir}s-${pad(i)}.webp`;
   z=1;tx=ty=0;applyZ();$('#fCnt').textContent=`${i} / ${n}`;$('#cnt').textContent=`${i} / ${n}`;$('#badge').textContent=`${i} / ${n}`;$('#scrub').value=i;
   [$('#nbPrev'),$('#cPrev')].forEach(b=>b.disabled=i<=1);[$('#nbNext'),$('#cNext')].forEach(b=>b.disabled=i>=n);
   root.querySelectorAll('.thumb').forEach(t=>t.setAttribute('aria-current',+t.dataset.n===i));
   const th=root.querySelector(`.thumb[data-n="${i}"]`);if(th&&th.scrollIntoView)th.scrollIntoView({inline:'center',block:'nearest',behavior:first?'auto':'smooth'});
-  [i-1,i+1].forEach(k=>{if(k>=1&&k<=n){const p=new Image();p.src=`${dir}s-${pad(k)}.webp`}});
+  [i-1,i+1].forEach(k=>{if(k>=1&&k<=n){if(src)src.slide(k,1).catch(()=>{});else{const p=new Image();p.src=`${dir}s-${pad(k)}.webp`}}});
   store.set(id,i);setHash(`#lectures/${id}/${i}`);paintChapters();first=false;
  }
  function go(k,force){k=clamp(k);if(k===i&&!force)return;dirn=k>i?'next':'prev';i=k;paint();seek(false)}
@@ -83,6 +105,11 @@ function open(id,startSlide){
   if(follow)follow.onchange=()=>{if(follow.checked)seek(true)};
  root.querySelectorAll('#chapters button').forEach(b=>b.onclick=()=>{const s=sync[+b.dataset.k];lastEntry=null;go(s.slide,true);lastEntry=s;post('seekTo',[s.t,true]);post('playVideo')});
 
+ if(src){
+  io=new IntersectionObserver(es=>es.forEach(en=>{if(!en.isIntersecting)return;io.unobserve(en.target);const im=en.target.querySelector('img');src.thumb(+en.target.dataset.n).then(u=>{im.src=u}).catch(()=>{})}),{root:$('#thumbs'),rootMargin:'0px 400px'});
+  root.querySelectorAll('.thumb').forEach(t=>io.observe(t));
+  setTimeout(()=>src.prefetchAll(),600);
+ }
  // ---- zoom, gestures, full screen (touch + mouse) ----
  let z=1,tx=0,ty=0,pfs=false,hideT=null,lastTap=0,lastType='mouse';
  const zbs=[$('#zoomBtn'),$('#fZoom')];
@@ -176,6 +203,7 @@ function open(id,startSlide){
   document.removeEventListener('keydown',key);document.removeEventListener('fullscreenchange',syncFs);document.removeEventListener('visibilitychange',wake);
   clearTimeout(hideT);if(document.fullscreenElement)document.exitFullscreen();document.documentElement.classList.remove('lock');
   try{wl&&wl.release()}catch(_){}
+  if(io)io.disconnect();if(src){src.close();lec._src=null}
  };
  paint();
 }
@@ -183,6 +211,25 @@ function open(id,startSlide){
 // pause video when leaving the Lectures tab
 document.addEventListener('tabchange',e=>{if(e.detail!=='lectures')post('pauseVideo')});
 
+// pick up PDFs added to pdfs/ even before the index was regenerated (GitHub Pages sites only)
+async function discover(){
+ if(!/\.github\.io$/.test(location.hostname))return;
+ const user=location.hostname.split('.')[0],repo=location.pathname.split('/')[1];if(!repo)return;
+ let tree;try{tree=JSON.parse(sessionStorage.getItem('uobcom-tree')||'null')}catch(_){}
+ if(!tree||Date.now()-tree.t>6e5){
+  try{const r=await fetch(`https://api.github.com/repos/${user}/${repo}/git/trees/main?recursive=1`);if(!r.ok)return;const j=await r.json();tree={t:Date.now(),f:(j.tree||[]).filter(x=>x.type==='blob'&&/^pdfs\/.+\.pdf$/i.test(x.path)).map(x=>[x.path,x.sha.slice(0,8)])};try{sessionStorage.setItem('uobcom-tree',JSON.stringify(tree))}catch(_){}}catch(_){return}
+ }
+ let added=false;
+ tree.f.forEach(([path,v])=>{
+  const ex=data.find(l=>l.pdf===path);if(ex){ex.v=ex.v||v;return}
+  const parts=path.split('/').slice(1);const file=parts.pop().replace(/\.pdf$/i,'').replace(/_/g,' ');
+  let h=5381;for(let c=0;c<path.length;c++)h=((h<<5)+h+path.charCodeAt(c))>>>0;
+  data.push({id:'p'+h.toString(36),subject:parts.join(' / ')||'Lectures',title:file,slides:0,pdf:path,v});added=true;
+ });
+ if(added&&!teardown){const mm=location.hash.match(/^#lectures\/([\w-]+)(?:\/(\d+))?/);if(mm&&data.some(l=>l.id===mm[1]))open(mm[1],+mm[2]||0);else if(!location.hash.startsWith('#lectures/'))showList()}
+}
+
 const m=location.hash.match(/^#lectures\/([\w-]+)(?:\/(\d+))?/);
 if(m&&data.some(l=>l.id===m[1]))open(m[1],+m[2]||0);else showList();
+discover();
 })();
