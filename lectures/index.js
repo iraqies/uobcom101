@@ -1,9 +1,9 @@
 window.LECTURES = [
  {
-  "id": "viewer-guide",
-  "subject": "Getting started",
-  "title": "How lectures work here",
-  "slides": 4,
-  "aspect": "1280/720"
+  "id": "anatomy-bones-upper-limb",
+  "subject": "Anatomy",
+  "title": "Bones of the Upper Limb",
+  "slides": 23,
+  "aspect": "1600/900"
  }
 ];

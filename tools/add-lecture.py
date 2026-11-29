@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turn a lecture PDF into slide images and register it on the Lectures tab.
+"""Turn a lecture PDF (or a folder of slide images, sorted by file name) into slide images and register it on the Lectures tab.
 
 Needs: Python 3, Pillow, and poppler's `pdftoppm` (Linux: apt install poppler-utils,
 macOS: brew install poppler, Windows: install poppler and add it to PATH).
@@ -35,21 +35,26 @@ def save(items):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("pdf"); ap.add_argument("--id", required=True)
+    ap.add_argument("pdf", help="PDF file, or a folder of images"); ap.add_argument("--id", required=True)
     ap.add_argument("--subject", required=True); ap.add_argument("--title", required=True)
     ap.add_argument("--video"); ap.add_argument("--sync")
     ap.add_argument("--width", type=int, default=1280)
     a = ap.parse_args()
     if not re.fullmatch(r"[a-z0-9-]+", a.id): sys.exit("--id: use lowercase letters, numbers and dashes")
-    if not shutil.which("pdftoppm"): sys.exit("pdftoppm not found (install poppler)")
+    src = Path(a.pdf)
+    if not src.is_dir() and not shutil.which("pdftoppm"): sys.exit("pdftoppm not found (install poppler)")
     out = ROOT / "lectures" / a.id
     if out.exists(): shutil.rmtree(out)
     out.mkdir(parents=True)
     with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run(["pdftoppm", "-png", "-scale-to-x", str(a.width), "-scale-to-y", "-1", a.pdf, f"{tmp}/p"], check=True)
-        pages = sorted(Path(tmp).glob("p-*.png"))
+        if src.is_dir():
+            pages = sorted(q for q in src.iterdir() if q.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"))
+        else:
+            subprocess.run(["pdftoppm", "-png", "-scale-to-x", str(a.width), "-scale-to-y", "-1", a.pdf, f"{tmp}/p"], check=True)
+            pages = sorted(Path(tmp).glob("p-*.png"))
         for n, p in enumerate(pages, 1):
             im = Image.open(p).convert("RGB")
+            if im.width > a.width: im = im.resize((a.width, round(im.height * a.width / im.width)), Image.LANCZOS)
             im.save(out / f"s-{n:03d}.webp", quality=82, method=6)
             t = im.copy(); t.thumbnail((320, 320)); t.save(out / f"t-{n:03d}.webp", quality=70, method=6)
             if n == 1: w, h = im.size
