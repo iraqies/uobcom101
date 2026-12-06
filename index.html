@@ -216,7 +216,7 @@ option{background:var(--card)}
 @media(max-width:650px){
   .topbar-in{padding:0 14px}.term{display:none}.brand span{display:none}
   .content{padding:0 14px 48px}.hero{margin:0 -14px}.hero-copy{padding:0 14px}
-  .tab{padding:0 9px;font-size:12px}.brand{font-size:16px}.topbar-in{gap:8px}
+  .tab{padding:0 7px;font-size:11.5px}.brand{font-size:14px;white-space:nowrap}.topbar-in{gap:6px;padding:0 10px}.tabs{padding:3px}
   .pagehead{flex-direction:column;align-items:stretch;margin-top:36px}
   .controls .select{flex:1}
   .stats{grid-template-columns:1fr}
@@ -228,9 +228,11 @@ option{background:var(--card)}
   .events{padding:2px 16px 8px}.event{grid-template-columns:64px 1fr;gap:12px}.event .badge{display:none}
   .panelhead{padding:12px 16px}.upcoming{padding:2px 16px 4px}.note{padding:12px 16px}.daynote{margin:8px 16px 0}
 }
+@media(max-width:380px){.brand{display:none}.tabs{flex:1}.tab{flex:1;padding:0 2px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 <link rel="stylesheet" href="lectures.css">
+<link rel="stylesheet" href="study.css">
 </head>
 <body>
 <header class="topbar"><div class="topbar-in">
@@ -240,6 +242,7 @@ option{background:var(--card)}
     <button class="tab" role="tab" id="tab-schedule" aria-controls="schedule" aria-selected="false" tabindex="-1">Schedule</button>
     <button class="tab" role="tab" id="tab-halls" aria-controls="halls" aria-selected="false" tabindex="-1">Halls</button>
     <button class="tab" role="tab" id="tab-lectures" aria-controls="lectures" aria-selected="false" tabindex="-1">Lectures</button>
+    <button class="tab" role="tab" id="tab-study" aria-controls="study" aria-selected="false" tabindex="-1" aria-label="3D Study"><span class="long">3D Study</span><span class="short" aria-hidden="true">3D</span></button>
   </div>
   <span class="term">Year 1 · Term 1 · 2026–27</span>
 </div></header>
@@ -287,6 +290,7 @@ option{background:var(--card)}
     </div>
 </section>
 <section id="lectures" role="tabpanel" aria-labelledby="tab-lectures" class="hidden"><div id="lecRoot"></div></section>
+<section id="study" role="tabpanel" aria-labelledby="tab-study" class="hidden"><div id="studyRoot"></div></section>
 <div class="footer">UOBCOM 101 · University of Baghdad College of Medicine</div>
 </main>
 
@@ -353,13 +357,13 @@ const pill=$('tabpill');
 function movePill(){const t=tabs.find(x=>x.getAttribute('aria-selected')==='true');if(!t)return;pill.style.width=t.offsetWidth+'px';pill.style.transform=`translateX(${t.offsetLeft}px)`}
 function show(name,focus){
  tabs.forEach(t=>{const on=t.id==='tab-'+name;t.setAttribute('aria-selected',on);t.tabIndex=on?0:-1;if(on&&focus)t.focus()});
- ['home','schedule','halls','lectures'].forEach(p=>$(p).classList.toggle('hidden',p!==name));
+ ['home','schedule','halls','lectures','study'].forEach(p=>$(p).classList.toggle('hidden',p!==name));
  if(location.hash.split('/')[0]!=='#'+name)history.replaceState(null,'','#'+name);
  document.dispatchEvent(new CustomEvent('tabchange',{detail:name}));
  movePill();scrollTo(0,0);
 }
 tabs.forEach((t,i)=>{t.onclick=()=>show(t.id.slice(4));t.onkeydown=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=tabs[(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];show(n.id.slice(4),true)}}});
-if(['#schedule','#halls','#lectures'].includes(location.hash.split('/')[0])){show(location.hash.split('/')[0].slice(1));requestAnimationFrame(()=>scrollTo(0,0));addEventListener('load',()=>setTimeout(()=>scrollTo(0,0),0))}
+if(['#schedule','#halls','#lectures','#study'].includes(location.hash.split('/')[0])){show(location.hash.split('/')[0].slice(1));requestAnimationFrame(()=>scrollTo(0,0));addEventListener('load',()=>setTimeout(()=>scrollTo(0,0),0))}
 movePill();requestAnimationFrame(()=>pill.classList.add('ready'));addEventListener('resize',movePill);if(document.fonts)document.fonts.ready.then(movePill);
 
 
@@ -416,4 +420,5 @@ timetable=window.SCHEDULE;if(!timetable.groups[group])group='A';render();
 <script src="lectures/index.js"></script>
 <script src="pdfsource.js"></script>
 <script src="lectures.js"></script>
+<script type="module" src="study.js"></script>
 </body></html>

@@ -33,3 +33,19 @@ Needs Pillow and poppler (`pdftoppm`). Each PDF page becomes one slide (`lecture
 
 Attach a YouTube video: `python3 tools/scan-pdfs.py --video "pdfs/HSF - Anatomy/Lecture 1.pdf=https://youtu.be/ID"`
 (slide-to-time sync points go in `lectures/index.js` as `"sync": [[1,0],[6,312,"Bones"]]`).
+
+
+## 3D Study tab
+
+`#study` shows lecture notes (rebuilt from the lecture PDFs) where every underlined word highlights a structure
+on an interactive 3D body (three.js, vendored in `vendor/three/`, no CDN).
+
+* `study/content.js` — the lecture text. `[[term-id|shown text]]` makes a clickable word.
+* `study/terms.js` — what each term-id lights up: real meshes (`parts`), landmark pins (`pins`),
+  schematic shapes (`sketch`) and faded-in context bones (`ctx`).
+* `atlas/atlas.bin` + `atlas/atlas.json` — the model data. Rebuild with
+  `python3 tools/build-atlas.py <path to BodyParts3D/assets/BodyParts3D_data>`
+  (needs numpy; BodyParts3D is CC BY-SA 2.1 JP, see `atlas/LICENSE.txt`).
+* BodyParts3D has no breast, axillary vessels, nerves, lymph nodes or fasciae, so those are drawn as clearly labelled
+  schematic shapes in `tools/_sketch.py` (positioned from the real bones/muscles; approximate).
+* Needs WebGL and http(s) (GitHub Pages or `python3 -m http.server`), not a `file://` double click.
