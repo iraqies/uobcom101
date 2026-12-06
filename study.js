@@ -68,6 +68,8 @@ async function openLecture(id){
    <div class="sv-side"><div class="sv-stage" id="svStage">
      <div class="sv-tools" role="toolbar" aria-label="3D view">
       <div class="sv-views">${['front','back','right','left'].map(n=>`<button type="button" class="svchip" data-view="${n}">${n[0].toUpperCase()+n.slice(1)}</button>`).join('')}<button type="button" class="svchip" id="svReset" title="Clear selection and reset view">Reset</button><button type="button" class="svchip lbtn" id="svLayersBtn" aria-expanded="false">Layers</button></div>
+      <div class="sv-pick"><button type="button" class="svchip layer" id="svPick" aria-pressed="false" title="Tap bones in the 3D view, or choose from the list">Pick bones</button><button type="button" class="svchip layer" id="svIso" aria-pressed="false" disabled>Show only picked</button><button type="button" class="svchip" id="svPickClear" hidden>Clear</button></div>
+      <div class="sv-bonelist" id="svBoneList" hidden></div>
       <div class="sv-layers">${[['bone','Bones'],['muscle','Muscles'],['vessel','Vessels'],['nerve','Nerves & nodes'],['soft','Fascia & breast']].map(([k,t])=>`<button type="button" class="svchip layer" data-layer="${k}" aria-pressed="false">${t}</button>`).join('')}</div>
      </div>
      <div class="sv-info" id="svInfo" aria-live="polite"><span class="sv-hint">Tap an underlined word →</span></div>
@@ -104,9 +106,32 @@ function wire(){
   });
   root.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>viewer.setView(b.dataset.view));
   root.querySelectorAll('[data-layer]').forEach(b=>b.onclick=()=>{viewer.setLayers({[b.dataset.layer]:b.getAttribute('aria-pressed')!=='true'},true)});
+  wirePick();
   $('#svLayersBtn').onclick=e=>{const t=$('.sv-tools');const o=t.classList.toggle('open');e.currentTarget.setAttribute('aria-expanded',o)};
-  $('#svReset').onclick=()=>{clearSel();viewer.resetLayers();viewer.setView('front')};
+  $('#svReset').onclick=()=>{clearSel();viewer.clearPicks();viewer.setPickMode(false);viewer.resetLayers();viewer.setView('front')};
   root.querySelectorAll('.svnav a').forEach(a=>a.onclick=e=>{e.preventDefault();const el=$('#sv-'+a.dataset.sec);if(el)el.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'})});
+}
+const BONE_GROUPS=[['Clavicle',['clavicle']],['Scapula',['scapula']],['Humerus',['humerus']],['Radius',['radius']],['Ulna',['ulna']],
+  ['Carpals',['scaphoid','lunate','triquetrum','pisiform','trapezium','trapezoid','capitate','hamate']],
+  ['Metacarpals',[1,2,3,4,5].map(i=>'mc'+i)],['Phalanges',[...[1,2,3,4,5].map(i=>'pp'+i),...[2,3,4,5].map(i=>'mp'+i),...[1,2,3,4,5].map(i=>'dp'+i)]],
+  ['Ribs',Array.from({length:12},(_,i)=>'rib'+(i+1))],['Sternum',['manubrium','sternum-body','xiphoid']]];
+function wirePick(){
+  const list=$('#svBoneList'),btn=$('#svPick'),iso=$('#svIso'),clr=$('#svPickClear');
+  list.innerHTML=BONE_GROUPS.map(([n],i)=>`<button type="button" class="svchip layer" data-bg="${i}" aria-pressed="false">${n}</button>`).join('');
+  list.querySelectorAll('[data-bg]').forEach(b=>b.onclick=()=>viewer.togglePick(BONE_GROUPS[+b.dataset.bg][1]));
+  btn.onclick=()=>viewer.setPickMode(btn.getAttribute('aria-pressed')!=='true');
+  iso.onclick=()=>viewer.setIsolate(iso.getAttribute('aria-pressed')!=='true');
+  clr.onclick=()=>viewer.clearPicks();
+  viewer.onPick(syncPick);syncPick(viewer.getPicks());
+}
+function syncPick(st){
+  const list=$('#svBoneList');if(!list)return;
+  const P=new Set(st.picked),n=P.size;
+  $('#svPick').setAttribute('aria-pressed',st.pickMode);list.hidden=!st.pickMode;
+  const iso=$('#svIso');iso.disabled=!n;iso.setAttribute('aria-pressed',st.isolate);iso.textContent=st.isolate?'Showing only picked':(n?`Show only picked (${n})`:'Show only picked');
+  $('#svPickClear').hidden=!n;
+  list.querySelectorAll('[data-bg]').forEach(b=>{const m=BONE_GROUPS[+b.dataset.bg][1];b.setAttribute('aria-pressed',m.every(x=>P.has(x)))});
+  const h=$('#svInfo .sv-hint');if(h&&st.pickMode)h.textContent=n?'Tap more bones, then “Show only picked”':'Tap a bone in the 3D view or choose from the list';
 }
 function syncLayers(l){root.querySelectorAll('[data-layer]').forEach(b=>b.setAttribute('aria-pressed',!!l[b.dataset.layer]))}
 function clearSel(){active=null;viewer&&viewer.select(null);root.querySelectorAll('.tm[aria-pressed="true"]').forEach(x=>x.setAttribute('aria-pressed','false'));const i=$('#svInfo');if(i)i.innerHTML='<span class="sv-hint">Tap an underlined word →</span>'}

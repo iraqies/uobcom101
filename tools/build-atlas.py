@@ -135,7 +135,7 @@ def to_three(v):  # BP3D (x,y,z mm) -> three (X,Y,Z cm)
 def main():
     src = Path(sys.argv[1]) / "stl"
     OUT.mkdir(exist_ok=True)
-    blob = bytearray(); index = {}; V = {}
+    blob = bytearray(); index = {}; V = {}; FC = {}
     for fid, (key, label, group, target) in PARTS.items():
         tri = load_stl(src / f"{fid}.stl")
         v, f = weld(tri)
@@ -143,7 +143,7 @@ def main():
         if target > 3000: target = max(3000, int(target * (DETAIL_BONE if group == 'bone' else DETAIL)))
         v, f = cluster(v, f, target)
         v = to_three(v)
-        V[key] = v
+        V[key] = v; FC[key] = f
         mn, mx = v.min(0), v.max(0)
         q = np.round((v - mn) / np.maximum(mx - mn, 1e-6) * 65535).astype("<u2")
         assert len(v) < 65536
@@ -159,7 +159,7 @@ def main():
     p = OUT / "atlas.json"
     if p.exists(): old = json.loads(p.read_text())
     old["parts"] = index
-    G = Geo(V)
+    G = Geo(V); G.FC = FC
     old["pins"] = pins(G)
     G.pins_cache = {k: np.array(v["p"]) for k, v in old["pins"].items()}
     old["sketch"] = build_sketch(G)

@@ -227,6 +227,14 @@ def build(G):
     add("axilla-w-lat", "Lateral wall of axilla", "fascia", "quad", pts=[r2(aLA), r2(aLP), r2(bLP), r2(bLA)], opacity=0.4)
     ed = [[aLA, aMA, aMP, aLP, aLA], [bLA, bMA, bMP, bLP, bLA], [aLA, bLA], [aMA, bMA], [aMP, bMP], [aLP, bLP]]
     add("axilla-edges", "Axilla outline (pyramid)", "fascia", "tubes", paths=[[r2(q) for q in e] for e in ed], r=0.14, opacity=1)
+    # highlighted surface patches for the fossae of the distal humerus (taken from the real mesh triangles)
+    from _landmarks import FOSSAE, fossa_mask
+    hv, hf = G.V["humerus"], G.FC["humerus"]
+    for fid, (lab, side, *_r) in FOSSAE.items():
+        m, F = fossa_mask(G, fid)
+        tri = m[hf].all(1); used = np.unique(hf[tri]); remap = -np.ones(len(hv), int); remap[used] = np.arange(len(used))
+        off = F["ap"] * side * 0.05
+        add("patch-" + fid, lab + " (highlight)", "fascia", "patch", v=[r2(x) for x in (hv[used] + off)], ix=remap[hf[tri]].ravel().tolist(), opacity=0.95)
     # surface lines
     ml = []
     for y in np.arange(float(G.pins_cache["cl-shaft"][1]) + 0.2, y6 - 4.5, -1.0):

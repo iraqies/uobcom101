@@ -58,7 +58,7 @@ export const LECTURES=[
    ['[[hu-surg-neck|Surgical neck]]','Narrow constriction distal to the tubercles; related to the axillary nerve and circumflex vessels. Fractures are frequent in elderly osteoporotic falls.'],
    ['Deltoid tuberosity & spiral groove','[[hu-deltoid-tub|Deltoid tuberosity]] (lateral deltoid insertion) and the [[hu-radial-groove|radial (spiral) groove]] for the radial nerve, posteriorly.'],
    ['Trochlea & capitulum','[[hu-trochlea|Trochlea]]: medial pulley for the ulna. [[hu-capitulum|Capitulum]]: lateral condyle for the radius.'],
-   ['Distal fossae','[[hu-coronoid-fossa|Coronoid]], radial and posterior [[hu-olecranon-fossa|olecranon]] fossae.'],
+   ['Distal fossae','[[hu-coronoid-fossa|Coronoid]] and [[hu-radial-fossa|radial]] fossae in front, [[hu-olecranon-fossa|olecranon]] fossa behind.'],
    ['Epicondyles','[[hu-med-epicondyle|Medial epicondyle]]: common flexor origin, ulnar groove posteriorly. [[hu-lat-epicondyle|Lateral epicondyle]]: common extensor origin, smaller projection.'],
    ['[[carrying-angle|Carrying angle]]','Physiological 10–15° valgus tilt from the asymmetric trochlea (differs between males and females).']]},
   {note:'clin',t:'**Supracondylar fracture:** a paediatric injury that risks the brachial artery and median nerve.'}]},

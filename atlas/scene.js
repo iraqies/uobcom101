@@ -40,7 +40,7 @@ export async function createViewer(host,{base='atlas/'}={}){
   const tube=(pts,rad,mat)=>{const c=new THREE.CatmullRomCurve3(pts.map(V),false,'centripetal');return new THREE.Mesh(new THREE.TubeGeometry(c,Math.max(10,pts.length*8),rad,10,false),mat)};
   const sketch=meta.sketch||{};
   for(const [id,s] of Object.entries(sketch)){
-    const col=s.group==='node'?NODE[s.hue||0]:COL[s.group];
+    const col=s.t==='patch'?0xff7a1a:s.group==='node'?NODE[s.hue||0]:COL[s.group];
     const mat=mkMat(col,{side:['quad','grid','disc','ring'].includes(s.t)?THREE.DoubleSide:THREE.FrontSide});const g=new THREE.Group();
     const op=s.opacity??1;
     if(s.t==='tube')g.add(tube(s.pts,s.r||.2,mat));
@@ -75,12 +75,16 @@ export async function createViewer(host,{base='atlas/'}={}){
         register(`${id}:${q}`,gg,'breast','sketch',COL.breast,{hiColor:QUAD[q],label:`${s.label} – ${({UO:'upper outer',UI:'upper inner',LO:'lower outer',LI:'lower inner'})[q]} quadrant`,opacity:1});
       });
     }
+    else if(s.t==='patch'){
+      const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(s.v.flat(),3));geo.setIndex(s.ix);geo.computeVertexNormals();
+      mat.polygonOffset=true;mat.polygonOffsetFactor=-3;mat.polygonOffsetUnits=-3;g.add(new THREE.Mesh(geo,mat));
+    }
     else if(s.t==='nipple'){
       const n=new THREE.Mesh(new THREE.SphereGeometry(.5,16,12),mkMat(0xc9776a));n.position.set(s.c[0],s.c[1],s.c[2]+s.h-.05);
       const a=new THREE.Mesh(new THREE.CircleGeometry(1.7,32),mkMat(0xd89484));a.position.set(s.c[0],s.c[1],s.c[2]+s.h-.02);
       const ge=new THREE.Group();ge.add(a,n);g.add(ge);
     }
-    const it=register(id,g,s.group,'sketch',col,{opacity:op,label:s.label});
+    const it=register(id,g,s.group,'sketch',col,{opacity:op,label:s.label});if(s.t==='patch')it.onlySel=true;
     if(s.t==='dome'){it.children=['UO','UI','LO','LI'].map(q=>`${id}:${q}`)}
   }
   // ---------- pins are DOM elements (CSS pulse) so the 3D scene is not redrawn every frame
@@ -100,6 +104,7 @@ export async function createViewer(host,{base='atlas/'}={}){
   let sel=null;                                  // {parts,sketch,pins,label}
   const selSet=new Set(),selDirect=new Set(),ctxSet=new Set();
   let active=true;
+  const picked=new Set();let isolate=false,pickMode=false,onPick=null;
   const ghostOp={bone:.32,muscle:.12,vessel:.2,nerve:.2,soft:.1};
   function styleAll(){
     hidden=[];
@@ -110,6 +115,9 @@ export async function createViewer(host,{base='atlas/'}={}){
       const auto=sel&&!manual;
       let vis=on||chosen, opacity=it.opacity, hi=false;
       if(auto&&it.layer!=='bone'&&!chosen&&!ctxSet.has(it.id))vis=false;
+      if(it.onlySel&&!chosen)vis=false;
+      const iso=isolate&&picked.size>0;
+      if(iso){vis=chosen||(it.kind==='mesh'&&it.layer==='bone'&&picked.has(it.id))}
       if(sel&&sel.dim!==false){
         if(chosen){opacity=(it.group==='fascia')?Math.min(.9,it.opacity+.32):1;hi=true}
         else if(ctxSet.has(it.id)){vis=true}
@@ -123,7 +131,8 @@ export async function createViewer(host,{base='atlas/'}={}){
         if(hi){
           if(it.kind==='mesh'){m.color.setHex(HI);m.emissive.setHex(0x6b4300);m.emissiveIntensity=1}
           else{const c=(it.hiColor&&selDirect.has(it.id))?it.hiColor:it.baseColor;m.color.setHex(c);m.emissive.setHex(c);m.emissiveIntensity=.6}
-        }else{m.color.setHex(it.baseColor);m.emissive.setHex(0x000000);m.emissiveIntensity=0}
+        }else if(picked.has(it.id)){m.color.setHex(0xbcd6ff);m.emissive.setHex(0x16356b);m.emissiveIntensity=1}
+        else{m.color.setHex(it.baseColor);m.emissive.setHex(0x000000);m.emissiveIntensity=0}
       }
     }
     // dome children (quadrants) are registered as their own items; the parent hides
@@ -255,7 +264,31 @@ export async function createViewer(host,{base='atlas/'}={}){
     warmStop=()=>{dead=true;rt.dispose()};
     setTimeout(step,300);
   })();
-  const api={select,setLayers(l,user){layers={...layers,...l};if(user)manual=true;styleAll();onLayers&&onLayers({...layers})},resetLayers(){manual=false;layers={bone:true,muscle:false,vessel:false,nerve:false,soft:false};styleAll();onLayers&&onLayers({...layers})},getLayers:()=>({...layers}),setView,
+  // ---------- bone picking: tap bones (or use the list) to collect them, then show only those
+  const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();let down=null;
+  const bonesVisible=()=>[...items.values()].filter(it=>it.kind==='mesh'&&it.layer==='bone'&&it.obj.visible).map(it=>it.obj);
+  canvas.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,t:performance.now()}});
+  canvas.addEventListener('pointerup',e=>{
+    if(!pickMode||!down)return;const d=Math.hypot(e.clientX-down.x,e.clientY-down.y),dt=performance.now()-down.t;down=null;
+    if(d>6||dt>600)return;
+    const rc=canvas.getBoundingClientRect();ndc.set((e.clientX-rc.left)/rc.width*2-1,-((e.clientY-rc.top)/rc.height)*2+1);
+    ray.setFromCamera(ndc,cam);const hit=ray.intersectObjects(bonesVisible(),false)[0];if(!hit)return;
+    const id=[...items.values()].find(it=>it.obj===hit.object)?.id;if(id)togglePick([id]);
+  });
+  function togglePick(ids,force){
+    const on=force!==undefined?force:!ids.every(i=>picked.has(i));
+    ids.forEach(i=>on?picked.add(i):picked.delete(i));
+    if(!picked.size)isolate=false;
+    styleAll();onPick&&onPick({picked:[...picked],isolate,pickMode});
+  }
+  function setIsolate(on){
+    isolate=!!on&&picked.size>0;styleAll();onPick&&onPick({picked:[...picked],isolate,pickMode});
+    if(isolate){const box=boundsOf([...picked],[]);if(!box.isEmpty())flyTo(box.getCenter(new THREE.Vector3()),Math.max(box.getSize(new THREE.Vector3()).length()/2*1.05,6),null)}
+    else setView('front');
+  }
+  function setPickMode(on){pickMode=!!on;canvas.style.cursor=on?'crosshair':'';onPick&&onPick({picked:[...picked],isolate,pickMode})}
+  function clearPicks(){picked.clear();isolate=false;styleAll();onPick&&onPick({picked:[],isolate:false,pickMode})}
+  const api={togglePick,setIsolate,setPickMode,clearPicks,onPick(f){onPick=f},getPicks:()=>({picked:[...picked],isolate,pickMode}),select,setLayers(l,user){layers={...layers,...l};if(user)manual=true;styleAll();onLayers&&onLayers({...layers})},resetLayers(){manual=false;layers={bone:true,muscle:false,vessel:false,nerve:false,soft:false};styleAll();onLayers&&onLayers({...layers})},getLayers:()=>({...layers}),setView,
     onLayers(f){onLayers=f},setActive(on){active=on;if(on){resize();invalidate()}else if(raf){cancelAnimationFrame(raf);raf=0}},meta,items,THREE,cam,ctl,invalidate,render(){r.render(scene,cam)},dispose(){warmStop();r.dispose()}};
   return api;
 }

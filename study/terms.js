@@ -8,6 +8,9 @@ export function buildTerms(meta){
   const BONE={sc:'scapula',cl:'clavicle',hu:'humerus',ra:'radius',ul:'ulna',st:'manubrium'};
   // --- every landmark pin is a term of its own
   for(const [id,p] of Object.entries(meta.pins||{}))def(id,p.label,{pins:[id],ctx:[BONE[id.split('-')[0]]]});
+  // fossae of the distal humerus: the real depression is highlighted on the bone surface (orange patch) as well as pinned
+  for(const [id,view] of [['hu-coronoid-fossa','front'],['hu-radial-fossa','front'],['hu-olecranon-fossa','back']])
+    if(meta.pins[id]&&meta.sketch['patch-'+id])def(id,meta.pins[id].label,{sketch:['patch-'+id],ctx:['humerus','radius','ulna'],view});
   // --- bones
   [['clavicle','Clavicle'],['scapula','Scapula'],['humerus','Humerus'],['radius','Radius'],['ulna','Ulna'],
    ['scaphoid','Scaphoid'],['lunate','Lunate'],['triquetrum','Triquetrum'],['pisiform','Pisiform'],['trapezium','Trapezium'],
@@ -105,4 +108,4 @@ export function buildTerms(meta){
   // --- terms with no 3D model: keep them clickable so the reader knows why
   return T;
 }
-export function kindOf(t){return t.sketch&&t.sketch.length?'schematic':t.parts&&t.parts.length?'real':t.pins&&t.pins.length?'landmark':'none'}
+export function kindOf(t){return t.sketch&&t.sketch.length&&!t.sketch.every(x=>x.startsWith('patch-'))?'schematic':(t.parts&&t.parts.length)||(t.sketch&&t.sketch.length)?'real':t.pins&&t.pins.length?'landmark':'none'}

@@ -24,6 +24,35 @@ class Geo:
         return v[m].mean(0)
     def mid(self, key, a, b): return self.snap(key, (np.array(a) + np.array(b)) / 2)
 
+# --- distal humerus frame (shaft axis, epicondylar axis, antero-posterior axis) and fossa regions
+FOSSAE = {  # id: (label, side(+1 anterior/-1 posterior), A cm above lowest point along shaft, E cm along epicondylar axis (+ = lateral), semi-axes (A,E))
+    "hu-coronoid-fossa": ("Coronoid fossa", 1, 2.3, -0.40, (1.1, 0.9)),
+    "hu-radial-fossa": ("Radial fossa", 1, 2.1, 0.85, (0.9, 0.75)),
+    "hu-olecranon-fossa": ("Olecranon fossa", -1, 2.3, -0.45, (1.1, 1.3)),
+}
+def hu_frame(G):
+    v = G.V["humerus"]; c = v.mean(0)
+    ax = np.linalg.svd(v - c, full_matrices=False)[2][0]
+    if ax[1] < 0: ax = -ax
+    t = (v - c) @ ax; d = v[t < t.min() + 7]; cd = d.mean(0)
+    dd = d - cd; dd = dd - (dd @ ax)[:, None] * ax
+    e = np.linalg.svd(dd, full_matrices=False)[2][0]; e = e - (e @ ax) * ax; e /= np.linalg.norm(e)
+    ap = np.cross(ax, e); ap /= np.linalg.norm(ap)
+    if ap[2] < 0: ap = -ap
+    e = np.cross(ap, ax)
+    if e[0] > 0: e = -e   # +E = lateral (patient-right is -X)
+    P = v - c
+    return dict(c=c, ax=ax, e=e, ap=ap, tip=float((P @ ax).min()), A=P @ ax - float((P @ ax).min()), E=P @ e, Z=P @ ap)
+
+def fossa_mask(G, fid):
+    """vertices (bool) of the humerus surface belonging to fossa `fid`, plus the frame."""
+    F = hu_frame(G); _, side, a0, e0, (ra, re) = FOSSAE[fid]
+    near = (np.abs(F["A"] - a0) < 1.2) & (np.abs(F["E"] - e0) < 1.2)
+    zmid = (F["Z"][near].max() + F["Z"][near].min()) / 2
+    m = ((F["A"] - a0) / ra) ** 2 + ((F["E"] - e0) / re) ** 2 < 1
+    m &= (F["Z"] - zmid) * side > 0
+    return m, F
+
 def pins(G):
     P = {}
     def add(i, label, p): P[i] = {"label": label, "p": [round(float(x), 2) for x in p]}
@@ -69,8 +98,9 @@ def pins(G):
     add("hu-lat-epicondyle", "Lateral epicondyle", pk("humerus", "-u", "v<0.14"))
     add("hu-capitulum", "Capitulum", pk("humerus", "-v+w", "(v<0.1)&(u>0.2)&(u<0.5)"))
     add("hu-trochlea", "Trochlea", pk("humerus", "-v+w", "(v<0.1)&(u>0.5)&(u<0.8)"))
-    add("hu-coronoid-fossa", "Coronoid fossa", pk("humerus", "w", "(v>0.1)&(v<0.17)&(u>0.35)&(u<0.7)"))
-    add("hu-olecranon-fossa", "Olecranon fossa", pk("humerus", "-w", "(v>0.1)&(v<0.17)&(u>0.35)&(u<0.7)"))
+    for fid, (lab, *_r) in FOSSAE.items():
+        m, F = fossa_mask(G, fid); assert m.sum() > 8, fid
+        vv = G.V["humerus"]; add(fid, lab, G.snap("humerus", vv[m].mean(0)))
     # --- radius / ulna
     add("ra-head", "Head of radius", pk("radius", "v", "v>0.9"))
     add("ra-neck", "Neck of radius", ct("radius", "(v>0.84)&(v<0.88)"))
