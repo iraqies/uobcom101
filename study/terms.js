@@ -48,13 +48,13 @@ export function buildTerms(meta){
   // --- real vessels
   def('subclavian-artery','Subclavian artery',{parts:['subclavian-a']});def('subclavian-vein','Subclavian vein',{parts:['subclavian-v']});
   // --- axilla
-  def('wall-anterior','Anterior wall',{parts:[...PM,'pecmin','subclavius'],ctx:['clavicle']});
-  def('wall-posterior','Posterior wall',{parts:['subscap','latdorsi','teresmaj'],ctx:['scapula'],view:'back'});
-  def('wall-medial','Medial wall',{parts:[...ribs(1,5),'serratus']});
-  def('wall-lateral','Lateral wall',{parts:['coracobr','biceps-long'],pins:['hu-groove'],ctx:['humerus']});
-  def('axilla','Axilla',{parts:[...PM,'pecmin','subclavius','subscap','latdorsi','teresmaj','serratus','coracobr','biceps-long'],sketch:['axilla-apex','axilla-base']});
-  def('axilla-apex','Apex of the axilla',{sketch:['axilla-apex'],ctx:['clavicle','scapula','rib1']});
-  def('axilla-base','Base of the axilla',{sketch:['axilla-base'],ctx:['humerus']});
+  def('wall-anterior','Anterior wall',{parts:[...PM,'pecmin','subclavius'],sketch:['axilla-w-ant','axilla-edges'],ctx:['clavicle']});
+  def('wall-posterior','Posterior wall',{parts:['subscap','latdorsi','teresmaj'],sketch:['axilla-w-post','axilla-edges'],ctx:['scapula'],view:'back'});
+  def('wall-medial','Medial wall',{parts:[...ribs(1,5),'serratus'],sketch:['axilla-w-med','axilla-edges']});
+  def('wall-lateral','Lateral wall',{parts:['coracobr','biceps-long'],pins:['hu-groove'],sketch:['axilla-w-lat','axilla-edges'],ctx:['humerus']});
+  def('axilla','Axilla',{sketch:['axilla-apex','axilla-base','axilla-w-ant','axilla-w-post','axilla-w-med','axilla-w-lat','axilla-edges'],ctx:['clavicle','scapula','humerus','rib1',...ribs(2,5)],view:'right'});
+  def('axilla-apex','Apex of the axilla',{sketch:['axilla-apex','axilla-edges'],ctx:['clavicle','scapula','rib1']});
+  def('axilla-base','Base of the axilla',{sketch:['axilla-base','axilla-edges'],ctx:['humerus']});
   def('ant-fold','Anterior axillary fold',{parts:['pecmaj-sc','pecmaj-abd'],sketch:['axilla-base']});
   def('post-fold','Posterior axillary fold',{parts:['latdorsi','teresmaj'],sketch:['axilla-base'],view:'back'});
   def('humeral-head-floor','Head of humerus (floor of axilla)',{pins:['hu-head'],ctx:['humerus','scapula']});

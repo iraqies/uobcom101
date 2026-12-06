@@ -208,10 +208,25 @@ def build(G):
     # axilla base + apex
     cwx = float(V["rib4"][:, 0].min())
     bc = A([(xhm + cwx) / 2, yE - 0.6, zh - 0.2])
-    add("axilla-base", "Base of axilla (skin & axillary fascia)", "fascia", "disc", c=r2(bc), rx=round(abs(xhm - cwx) / 2 + .4, 2), ry=4.2, flat=True, opacity=0.5)
+    base_y = yE - 0.6
     ap = (G.pins_cache["cl-lateral"] + G.pins_cache["sc-superior-border"] + V["rib1"][np.argmin(V["rib1"][:, 0])]) / 3
     nrm = (bc - ap); nrm = nrm / np.linalg.norm(nrm)
     add("axilla-apex", "Apex of axilla (cervico-axillary canal)", "fascia", "ring", c=r2(ap), n=r2(nrm), R=2.1, tube=0.28)
+    # axilla as a four-sided pyramid (truncated): apex above, base below, 4 walls
+    zr = V["rib4"][:, 2]; zc = float(zr.mean())
+    hz = 4.6
+    xl, xm = xhm - 0.6, cwx + 0.2
+    bLA, bLP = A([xl, base_y, zh + hz]), A([xl, base_y, zh - hz])
+    bMA, bMP = A([xm, base_y, zh + hz - 1.2]), A([xm, base_y, zh - hz + 1.0])
+    aLA, aLP = ap + [-1.6, 0, 2.0], ap + [-1.6, 0, -2.0]
+    aMA, aMP = ap + [1.6, 0, 1.6], ap + [1.6, 0, -1.8]
+    add("axilla-base", "Base of axilla (skin & axillary fascia)", "fascia", "quad", pts=[r2(bLA), r2(bMA), r2(bMP), r2(bLP)], opacity=0.5)
+    add("axilla-w-ant", "Anterior wall of axilla", "fascia", "quad", pts=[r2(aLA), r2(aMA), r2(bMA), r2(bLA)], opacity=0.4)
+    add("axilla-w-post", "Posterior wall of axilla", "fascia", "quad", pts=[r2(aLP), r2(aMP), r2(bMP), r2(bLP)], opacity=0.4)
+    add("axilla-w-med", "Medial wall of axilla", "fascia", "quad", pts=[r2(aMA), r2(aMP), r2(bMP), r2(bMA)], opacity=0.4)
+    add("axilla-w-lat", "Lateral wall of axilla", "fascia", "quad", pts=[r2(aLA), r2(aLP), r2(bLP), r2(bLA)], opacity=0.4)
+    ed = [[aLA, aMA, aMP, aLP, aLA], [bLA, bMA, bMP, bLP, bLA], [aLA, bLA], [aMA, bMA], [aMP, bMP], [aLP, bLP]]
+    add("axilla-edges", "Axilla outline (pyramid)", "fascia", "tubes", paths=[[r2(q) for q in e] for e in ed], r=0.14, opacity=1)
     # surface lines
     ml = []
     for y in np.arange(float(G.pins_cache["cl-shaft"][1]) + 0.2, y6 - 4.5, -1.0):

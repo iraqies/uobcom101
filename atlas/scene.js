@@ -208,6 +208,8 @@ export async function createViewer(host,{base='atlas/'}={}){
   }
   const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
   const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let warmStop=()=>{};
+  let curPR=Math.min(devicePixelRatio||1,1.5);
   function loop(now){
     raf=0;
     if(tween){
@@ -216,15 +218,36 @@ export async function createViewer(host,{base='atlas/'}={}){
       if(k>=1)tween=null;
     }
     const moved=ctl.update();
+    const pr=tween?1:Math.min(devicePixelRatio||1,1.5);if(pr!==curPR){curPR=pr;r.setPixelRatio(pr);r.setSize(host.clientWidth,host.clientHeight,false)}
     r.render(scene,cam);placeLabels();
-    if(tween||moved)raf=requestAnimationFrame(loop);else need=false;
+    if(tween||moved||pr!==Math.min(devicePixelRatio||1,1.5))raf=requestAnimationFrame(loop);else need=false;
   }
   ctl.addEventListener('change',invalidate);ctl.addEventListener('start',()=>{tween=null});
   new ResizeObserver(resize).observe(host);
   // initial pose: anterior view of the right shoulder girdle and arm
   cam.position.set(-20,125,150);ctl.target.set(-22,118,0);ctl.update();
   styleAll();resize();setView('front');
+  // pre-upload every mesh/program to the GPU in small idle slices so the first click on a part does not stall
+  (function warm(){
+    const list=[...items.values()].filter(it=>!(it.children&&it.children.length));let i=0,dead=false;
+    const step=()=>{
+      if(dead||!list.length)return;
+      const t0=performance.now();
+      const saved=list.map(it=>it.obj.visible);
+      const batch=list.slice(i,i+3);i+=3;
+      if(!batch.length)return;
+      list.forEach(it=>it.obj.visible=false);batch.forEach(it=>it.obj.visible=true);
+      const vp=new THREE.Vector4();r.getViewport(vp);
+      r.setScissorTest(true);r.setScissor(0,0,1,1);
+      try{r.render(scene,cam)}catch(e){}
+      r.setScissorTest(false);
+      list.forEach((it,k)=>it.obj.visible=saved[k]);
+      (window.requestIdleCallback||setTimeout)(step,{timeout:200});
+    };
+    warmStop=()=>{dead=true};
+    setTimeout(step,300);
+  })();
   const api={select,setLayers(l,user){layers={...layers,...l};if(user)manual=true;styleAll();onLayers&&onLayers({...layers})},resetLayers(){manual=false;layers={bone:true,muscle:false,vessel:false,nerve:false,soft:false};styleAll();onLayers&&onLayers({...layers})},getLayers:()=>({...layers}),setView,
-    onLayers(f){onLayers=f},setActive(on){active=on;if(on){resize();invalidate()}else if(raf){cancelAnimationFrame(raf);raf=0}},meta,items,THREE,cam,ctl,invalidate,render(){r.render(scene,cam)},dispose(){r.dispose()}};
+    onLayers(f){onLayers=f},setActive(on){active=on;if(on){resize();invalidate()}else if(raf){cancelAnimationFrame(raf);raf=0}},meta,items,THREE,cam,ctl,invalidate,render(){r.render(scene,cam)},dispose(){warmStop();r.dispose()}};
   return api;
 }
