@@ -17,6 +17,8 @@ from _sketch import build as build_sketch
 
 OUT = Path(__file__).resolve().parent.parent / "atlas"
 # id -> (key, label, group, target faces)
+DETAIL_BONE = 0.9
+DETAIL = 0.6   # global mesh-detail factor for parts over 3000 faces (keeps the viewer smooth on phones)
 PARTS = {
  # bones
  "FMA13322": ("clavicle", "Clavicle", "bone", 5200),
@@ -138,6 +140,7 @@ def main():
         tri = load_stl(src / f"{fid}.stl")
         v, f = weld(tri)
         n0 = len(f)
+        if target > 3000: target = max(3000, int(target * (DETAIL_BONE if group == 'bone' else DETAIL)))
         v, f = cluster(v, f, target)
         v = to_three(v)
         V[key] = v

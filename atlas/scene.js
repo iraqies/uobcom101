@@ -12,7 +12,7 @@ export async function createViewer(host,{base='atlas/'}={}){
   const {meta,geos}=await loadAtlas(base);
   const canvas=document.createElement('canvas');canvas.className='gl';host.appendChild(canvas);
   const labels=document.createElement('div');labels.className='gl-labels';host.appendChild(labels);
-  const r=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreserveDrawingBuffer:false});
+  const r=new THREE.WebGLRenderer({canvas,antialias:!matchMedia('(pointer: coarse)').matches&&(devicePixelRatio||1)<2,alpha:true,powerPreference:'high-performance'});
   r.setPixelRatio(Math.min(devicePixelRatio||1,1.5));r.outputColorSpace=THREE.SRGBColorSpace;
   const scene=new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xffffff,0x5a3a3a,1.25));
@@ -24,7 +24,7 @@ export async function createViewer(host,{base='atlas/'}={}){
 
   // ---------- registry of drawable things: key -> {group, layer, kind, mats[]}
   const items=new Map();
-  const mkMat=(color,extra={})=>new THREE.MeshLambertMaterial({color,transparent:true,side:extra.side??THREE.FrontSide,emissive:extra.emissive??0x000000});
+  const mkMat=(color,extra={})=>{const m=new THREE.MeshLambertMaterial({color,transparent:true,side:extra.side??THREE.FrontSide,emissive:extra.emissive??0x000000});m.forceSinglePass=true;return m};
   function register(id,obj,group,kind,baseColor,opts={}){
     const mats=[];obj.traverse(o=>{if(o.material)mats.push(o.material)});
     items.set(id,{id,obj,group,layer:LAYER_OF[group]||'soft',kind,baseColor,hiColor:opts.hiColor,mats,opacity:opts.opacity??1,label:opts.label||id,schematic:kind==='sketch'});
@@ -102,6 +102,7 @@ export async function createViewer(host,{base='atlas/'}={}){
   let active=true;
   const ghostOp={bone:.32,muscle:.12,vessel:.2,nerve:.2,soft:.1};
   function styleAll(){
+    hidden=[];
     for(const it of items.values()){
       const on=!!layers[it.layer];
       const sub=it.children&&it.children.length;
@@ -110,7 +111,7 @@ export async function createViewer(host,{base='atlas/'}={}){
       let vis=on||chosen, opacity=it.opacity, hi=false;
       if(auto&&it.layer!=='bone'&&!chosen&&!ctxSet.has(it.id))vis=false;
       if(sel&&sel.dim!==false){
-        if(chosen){opacity=(it.group==='fascia')?Math.min(.9,it.opacity+.32):Math.max(it.opacity,.95);hi=true}
+        if(chosen){opacity=(it.group==='fascia')?Math.min(.9,it.opacity+.32):1;hi=true}
         else if(ctxSet.has(it.id)){vis=true}
         else if(vis){opacity=Math.min(it.opacity,ghostOp[it.layer]??.15)}
       }
@@ -140,11 +141,18 @@ export async function createViewer(host,{base='atlas/'}={}){
     pins.forEach(id=>{const p=meta.pins[id];if(p)box.expandByPoint(V(p.p))});
     return box;
   }
+  // while the camera travels, skip the faded background muscles (pop back in when it stops)
+  let hidden=[];
+  const restoreHidden=()=>{if(hidden.length){hidden.forEach(o=>o.visible=true);hidden=[];invalidate()}};
+  function hideGhosts(){
+    restoreHidden();if(!sel)return;
+    for(const it of items.values())if(it.obj.visible&&it.kind==='mesh'&&it.layer!=='bone'&&!selSet.has(it.id)&&!ctxSet.has(it.id)){it.obj.visible=false;hidden.push(it.obj)}
+  }
   function flyTo(center,radius,dir){
     const dist=Math.max(14,radius/Math.tan(THREE.MathUtils.degToRad(cam.fov/2))*1.25*(host.clientWidth<host.clientHeight?1.15:1));
     const d=dir?dir.clone().normalize():cam.position.clone().sub(ctl.target).normalize();
-    tween={t0:performance.now(),dur:650,fromP:cam.position.clone(),fromT:ctl.target.clone(),toT:center.clone(),toP:center.clone().add(d.multiplyScalar(dist))};
-    invalidate();
+    tween={t0:performance.now(),dur:480,fromP:cam.position.clone(),fromT:ctl.target.clone(),toT:center.clone(),toP:center.clone().add(d.multiplyScalar(dist))};
+    hideGhosts();invalidate();
   }
   function setView(name){
     const dirs={front:[0,.05,1],back:[0,.05,-1],right:[-1,.05,0],left:[1,.05,0],top:[0,1,.05]};
@@ -215,20 +223,21 @@ export async function createViewer(host,{base='atlas/'}={}){
     if(tween){
       const k=reduce?1:Math.min(1,(performance.now()-tween.t0)/tween.dur),e=ease(k);
       cam.position.lerpVectors(tween.fromP,tween.toP,e);ctl.target.lerpVectors(tween.fromT,tween.toT,e);
-      if(k>=1)tween=null;
+      if(k>=1){tween=null;restoreHidden()}
     }
     const moved=ctl.update();
-    const pr=tween?1:Math.min(devicePixelRatio||1,1.5);if(pr!==curPR){curPR=pr;r.setPixelRatio(pr);r.setSize(host.clientWidth,host.clientHeight,false)}
+    const pr=tween?Math.min(.6,Math.min(devicePixelRatio||1,1.5)):Math.min(devicePixelRatio||1,1.5);if(pr!==curPR){curPR=pr;r.setPixelRatio(pr);r.setSize(host.clientWidth,host.clientHeight,false)}
     r.render(scene,cam);placeLabels();
     if(tween||moved||pr!==Math.min(devicePixelRatio||1,1.5))raf=requestAnimationFrame(loop);else need=false;
   }
-  ctl.addEventListener('change',invalidate);ctl.addEventListener('start',()=>{tween=null});
+  ctl.addEventListener('change',invalidate);ctl.addEventListener('start',()=>{tween=null;restoreHidden()});
   new ResizeObserver(resize).observe(host);
   // initial pose: anterior view of the right shoulder girdle and arm
   cam.position.set(-20,125,150);ctl.target.set(-22,118,0);ctl.update();
   styleAll();resize();setView('front');
   // pre-upload every mesh/program to the GPU in small idle slices so the first click on a part does not stall
   (function warm(){
+    const rt=new THREE.WebGLRenderTarget(1,1);rt.texture.colorSpace=THREE.SRGBColorSpace;
     const list=[...items.values()].filter(it=>!(it.children&&it.children.length));let i=0,dead=false;
     const step=()=>{
       if(dead||!list.length)return;
@@ -237,14 +246,13 @@ export async function createViewer(host,{base='atlas/'}={}){
       const batch=list.slice(i,i+3);i+=3;
       if(!batch.length)return;
       list.forEach(it=>it.obj.visible=false);batch.forEach(it=>it.obj.visible=true);
-      const vp=new THREE.Vector4();r.getViewport(vp);
-      r.setScissorTest(true);r.setScissor(0,0,1,1);
+      r.setRenderTarget(rt);
       try{r.render(scene,cam)}catch(e){}
-      r.setScissorTest(false);
+      r.setRenderTarget(null);
       list.forEach((it,k)=>it.obj.visible=saved[k]);
       (window.requestIdleCallback||setTimeout)(step,{timeout:200});
     };
-    warmStop=()=>{dead=true};
+    warmStop=()=>{dead=true;rt.dispose()};
     setTimeout(step,300);
   })();
   const api={select,setLayers(l,user){layers={...layers,...l};if(user)manual=true;styleAll();onLayers&&onLayers({...layers})},resetLayers(){manual=false;layers={bone:true,muscle:false,vessel:false,nerve:false,soft:false};styleAll();onLayers&&onLayers({...layers})},getLayers:()=>({...layers}),setView,
