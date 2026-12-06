@@ -13,7 +13,7 @@ export async function createViewer(host,{base='atlas/'}={}){
   const canvas=document.createElement('canvas');canvas.className='gl';host.appendChild(canvas);
   const labels=document.createElement('div');labels.className='gl-labels';host.appendChild(labels);
   const r=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreserveDrawingBuffer:false});
-  r.setPixelRatio(Math.min(devicePixelRatio||1,2));r.outputColorSpace=THREE.SRGBColorSpace;
+  r.setPixelRatio(Math.min(devicePixelRatio||1,1.5));r.outputColorSpace=THREE.SRGBColorSpace;
   const scene=new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xffffff,0x5a3a3a,1.25));
   const key=new THREE.DirectionalLight(0xffffff,1.5);key.position.set(60,120,180);scene.add(key);
@@ -24,14 +24,15 @@ export async function createViewer(host,{base='atlas/'}={}){
 
   // ---------- registry of drawable things: key -> {group, layer, kind, mats[]}
   const items=new Map();
-  const mkMat=(color,extra={})=>new THREE.MeshStandardMaterial(Object.assign({color,roughness:.55,metalness:0,transparent:true,side:THREE.DoubleSide},extra));
+  const mkMat=(color,extra={})=>new THREE.MeshLambertMaterial({color,transparent:true,side:extra.side??THREE.FrontSide,emissive:extra.emissive??0x000000});
   function register(id,obj,group,kind,baseColor,opts={}){
     const mats=[];obj.traverse(o=>{if(o.material)mats.push(o.material)});
     items.set(id,{id,obj,group,layer:LAYER_OF[group]||'soft',kind,baseColor,hiColor:opts.hiColor,mats,opacity:opts.opacity??1,label:opts.label||id,schematic:kind==='sketch'});
     world.add(obj);return items.get(id);
   }
   for(const [k,p] of Object.entries(meta.parts)){
-    const m=new THREE.Mesh(geos[k],mkMat(COL[p.group]||0xffffff));
+    const m=new THREE.Mesh(geos[k],mkMat(COL[p.group]||0xffffff,{side:p.group==='muscle'?THREE.DoubleSide:THREE.FrontSide}));
+    m.matrixAutoUpdate=false;
     register(k,m,p.group,'mesh',COL[p.group],{label:p.label});
   }
   // ---------- sketch builders
@@ -40,7 +41,7 @@ export async function createViewer(host,{base='atlas/'}={}){
   const sketch=meta.sketch||{};
   for(const [id,s] of Object.entries(sketch)){
     const col=s.group==='node'?NODE[s.hue||0]:COL[s.group];
-    const mat=mkMat(col,{roughness:.45,emissive:0x000000});const g=new THREE.Group();
+    const mat=mkMat(col,{side:['quad','grid','disc','ring'].includes(s.t)?THREE.DoubleSide:THREE.FrontSide});const g=new THREE.Group();
     const op=s.opacity??1;
     if(s.t==='tube')g.add(tube(s.pts,s.r||.2,mat));
     else if(s.t==='tubes')s.paths.forEach(p=>g.add(tube(p,s.r||.15,mat)));
@@ -62,14 +63,14 @@ export async function createViewer(host,{base='atlas/'}={}){
       g.add(m);
     }
     else if(s.t==='ring'){const m=new THREE.Mesh(new THREE.TorusGeometry(s.R,s.tube,12,48),mat);m.position.copy(V(s.c));m.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),V(s.n).normalize());g.add(m)}
-    else if(s.t==='line'){const m=mkMat(0xffffff,{emissive:0x444444});g.add(tube(s.pts,.07,m))}
+    else if(s.t==='line'){const m=mkMat(0xffffff,{emissive:0x666666});g.add(tube(s.pts,.07,m))}
     else if(s.t==='dome'){
       const sub={};
       // right breast: outer = patient-right (-X). quadrants by sphere phi range (see build notes)
       [['LO',0],['LI',1],['UI',2],['UO',3]].forEach(([q,k])=>{
         const geo=new THREE.SphereGeometry(1,28,14,k*Math.PI/2,Math.PI/2,0,Math.PI/2);geo.rotateX(Math.PI/2);
         const sx=q[1]==='O'?s.out:s.inn,sy=q[0]==='U'?s.up:s.down;
-        const m=new THREE.Mesh(geo,mkMat(COL.breast,{roughness:.7}));m.scale.set(sx,sy,s.h);m.position.copy(V(s.c));
+        const m=new THREE.Mesh(geo,mkMat(COL.breast,{side:THREE.DoubleSide}));m.scale.set(sx,sy,s.h);m.position.copy(V(s.c));
         const gg=new THREE.Group();gg.add(m);sub[q]=gg;
         register(`${id}:${q}`,gg,'breast','sketch',COL.breast,{hiColor:QUAD[q],label:`${s.label} – ${({UO:'upper outer',UI:'upper inner',LO:'lower outer',LI:'lower inner'})[q]} quadrant`,opacity:1});
       });
@@ -82,15 +83,7 @@ export async function createViewer(host,{base='atlas/'}={}){
     const it=register(id,g,s.group,'sketch',col,{opacity:op,label:s.label});
     if(s.t==='dome'){it.children=['UO','UI','LO','LI'].map(q=>`${id}:${q}`)}
   }
-  // ---------- pins
-  const pinTex=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');
-    x.strokeStyle='#ffcf5a';x.lineWidth=7;x.beginPath();x.arc(64,64,40,0,7);x.stroke();x.fillStyle='#ffcf5a';x.beginPath();x.arc(64,64,13,0,7);x.fill();
-    x.strokeStyle='rgba(0,0,0,.55)';x.lineWidth=3;x.beginPath();x.arc(64,64,47,0,7);x.stroke();return new THREE.CanvasTexture(c)})();
-  const pinSprites=new Map();
-  for(const [id,p] of Object.entries(meta.pins||{})){
-    const s=new THREE.Sprite(new THREE.SpriteMaterial({map:pinTex,depthTest:false,depthWrite:false,transparent:true}));
-    s.position.set(...p.p);s.visible=false;s.renderOrder=20;world.add(s);pinSprites.set(id,s);
-  }
+  // ---------- pins are DOM elements (CSS pulse) so the 3D scene is not redrawn every frame
   // normals at pins (for choosing a camera side)
   function pinNormal(id){
     const p=meta.pins[id];const k=pinBone(id);const g=k&&geos[k];if(!g)return new THREE.Vector3(0,0,1);
@@ -127,13 +120,12 @@ export async function createViewer(host,{base='atlas/'}={}){
       for(const m of it.mats){
         m.opacity=opacity;m.depthWrite=opacity>.6;m.transparent=opacity<.999;
         if(hi){
-          if(it.kind==='mesh'){m.color.setHex(HI);m.emissive.setHex(0x6b4300);m.emissiveIntensity=.7}
-          else{const c=(it.hiColor&&selDirect.has(it.id))?it.hiColor:it.baseColor;m.color.setHex(c);m.emissive.setHex(c);m.emissiveIntensity=.35}
+          if(it.kind==='mesh'){m.color.setHex(HI);m.emissive.setHex(0x6b4300);m.emissiveIntensity=1}
+          else{const c=(it.hiColor&&selDirect.has(it.id))?it.hiColor:it.baseColor;m.color.setHex(c);m.emissive.setHex(c);m.emissiveIntensity=.6}
         }else{m.color.setHex(it.baseColor);m.emissive.setHex(0x000000);m.emissiveIntensity=0}
       }
     }
     // dome children (quadrants) are registered as their own items; the parent hides
-    for(const [id,s] of pinSprites)s.visible=!!(sel&&sel.pins.includes(id));
     invalidate();
   }
   // quadrant items need a parent-like selection: selecting "breast" selects its 4 quadrants
@@ -190,8 +182,8 @@ export async function createViewer(host,{base='atlas/'}={}){
   function clearLabels(){labels.textContent='';labelEls=[]}
   function setLabels(){
     clearLabels();if(!sel)return;
-    const add=(text,pos,cls='')=>{const d=document.createElement('div');d.className='gl-label '+cls;d.textContent=text;labels.appendChild(d);labelEls.push({d,pos})};
-    if(sel.pins.length){sel.pins.forEach(id=>add(meta.pins[id].label,V(meta.pins[id].p).add(new THREE.Vector3(0,.5,0)),'pin'))}
+    const add=(text,pos,cls='')=>{const d=document.createElement('div');if(cls==='pin'){d.className='gl-pin';d.innerHTML='<i></i><span></span>';d.lastChild.textContent=text}else{d.className='gl-label '+cls;d.textContent=text}labels.appendChild(d);labelEls.push({d,pos,pin:cls==='pin'})};
+    if(sel.pins.length){sel.pins.forEach(id=>add(meta.pins[id].label,V(meta.pins[id].p),'pin'))}
     else if(sel.label){
       const ids=[...selSet];const box=boundsOf(ids,[]);
       if(!box.isEmpty())add(sel.label,box.getCenter(new THREE.Vector3()),'part');
@@ -204,7 +196,7 @@ export async function createViewer(host,{base='atlas/'}={}){
       sp.copy(l.pos).project(cam);
       const x=(sp.x+1)/2*w,y=(1-sp.y)/2*h,vis=sp.z<1;
       l.d.style.display=vis?'':'none';
-      l.d.style.transform=`translate(${Math.min(w-8,Math.max(8,x))}px,${Math.min(h-8,Math.max(8,y))}px) translate(-50%,-135%)`;
+      l.d.style.transform=l.pin?`translate(${x}px,${y}px)`:`translate(${Math.min(w-8,Math.max(8,x))}px,${Math.min(h-8,Math.max(8,y))}px) translate(-50%,-135%)`;
     }
   }
   // ---------- loop
@@ -224,12 +216,8 @@ export async function createViewer(host,{base='atlas/'}={}){
       if(k>=1)tween=null;
     }
     const moved=ctl.update();
-    // pulse pins
-    const t=(performance.now()/1000);let pulsing=false;
-    for(const s of pinSprites.values())if(s.visible){pulsing=true;
-      const d=cam.position.distanceTo(s.position),base=d*.055;s.scale.setScalar(base*(1+.16*Math.sin(t*4)));}
     r.render(scene,cam);placeLabels();
-    if(tween||moved||pulsing)raf=requestAnimationFrame(loop);else need=false;
+    if(tween||moved)raf=requestAnimationFrame(loop);else need=false;
   }
   ctl.addEventListener('change',invalidate);ctl.addEventListener('start',()=>{tween=null});
   new ResizeObserver(resize).observe(host);

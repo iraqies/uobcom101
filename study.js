@@ -43,7 +43,7 @@ async function ensureViewer(){
   if(viewer)return viewer;
   if(!viewerP){
     stage=document.createElement('div');stage.className='sv-3d';
-    viewerP=import('./atlas/scene.js').then(m=>m.createViewer(stage,{base:'atlas/'})).then(v=>{viewer=v;T=buildTerms(v.meta);v.onLayers(syncLayers);return v});
+    viewerP=import('./atlas/scene.js').then(m=>m.createViewer(stage,{base:'atlas/'})).then(v=>{viewer=v;stage.__v=v;T=buildTerms(v.meta);v.onLayers(syncLayers);return v});
   }
   return viewerP;
 }
@@ -134,5 +134,11 @@ function enter(){
   else showList();
 }
 document.addEventListener('tabchange',e=>{if(e.detail==='study')enter();else if(viewer)viewer.setActive(false)});
+addEventListener('hashchange',()=>{
+  if(!location.hash.startsWith('#study')||root.closest('.hidden'))return;
+  const m=location.hash.match(/^#study\/(\w+)/);
+  if(m&&LECTURES.some(l=>l.id===m[1])){if(!cur||cur.id!==m[1]||!root.querySelector('.sv-grid'))openLecture(m[1])}
+  else if(root.querySelector('.sv-grid'))showList();
+});
 if(location.hash.startsWith('#study'))enter();else showList();
 }

@@ -10,7 +10,11 @@
 .sv-3d .gl:active{cursor:grabbing}
 .gl-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .gl-label{position:absolute;left:0;top:0;padding:4px 10px;border-radius:999px;font:600 12.5px var(--font-ui);white-space:nowrap;background:oklch(.99 .003 15);color:oklch(.22 .04 15);box-shadow:0 4px 14px oklch(0 0 0/.4)}
-.gl-label.pin{background:oklch(.86 .15 85);color:oklch(.22 .05 60)}
+.gl-pin{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;will-change:transform}
+.gl-pin i{position:absolute;left:-14px;top:-14px;width:28px;height:28px;box-sizing:border-box;border:3px solid #ffcf5a;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.5),inset 0 0 0 2px rgba(0,0,0,.35);animation:pinpulse 1.4s ease-in-out infinite}
+.gl-pin i::after{content:"";position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:#ffcf5a}
+.gl-pin span{position:absolute;left:0;bottom:22px;transform:translateX(-50%);padding:4px 10px;border-radius:999px;font:600 12.5px var(--font-ui);white-space:nowrap;background:oklch(.86 .15 85);color:oklch(.22 .05 60);box-shadow:0 4px 14px oklch(0 0 0/.4)}
+@keyframes pinpulse{50%{transform:scale(1.18)}}
 .sv-tools{position:absolute;left:10px;right:10px;top:10px;z-index:3;display:flex;flex-direction:column;gap:6px;pointer-events:none}
 .sv-views,.sv-layers{display:flex;flex-wrap:wrap;gap:6px;pointer-events:auto}
 .svchip{height:34px;padding:0 12px;border:1px solid oklch(1 0 0/18%);border-radius:999px;background:oklch(.16 .05 14/.78);backdrop-filter:blur(8px);color:var(--foreground);font:500 12.5px var(--font-ui);transition:background .2s var(--ease),transform .15s var(--ease),color .2s}
